@@ -6,6 +6,9 @@ __pycache__/
 # C extensions
 *.so
 
+# Local setuptools metadata (editable install)
+src/*.egg-info/
+
 # Distribution / packaging
 .Python
 build/

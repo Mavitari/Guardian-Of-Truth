@@ -13,5 +13,14 @@ dependencies = [
     "scikit-learn>=1.8.0",
     "torch>=2.11.0",
     "tqdm>=4.67.3",
-    "transformers>=5.5.0",
+    "transformers>=4.48,<5",
+    "huggingface-hub>=0.23,<1",
+    "catboost>=1.2.0",
+    "optuna>=4.2.0",
+    "pypdf>=6.9.2",
+    "pydantic",
+    "openai",
+    "wikipedia-api",
+    "seaborn"
 ]
+

@@ -6,7 +6,7 @@ cd "$ROOT"
 export PYTHONPATH="${ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
 if command -v uv >/dev/null 2>&1; then
-  uv run python -m sber_guard.score_private "$@"
+  uv run python -m guardian_of_truth.score_private "$@"
 else
-  python -m sber_guard.score_private "$@"
+  python -m guardian_of_truth.score_private "$@"
 fi

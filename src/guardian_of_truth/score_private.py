@@ -1,4 +1,3 @@
-"""CLI для приватного бенчмарка: проверка входа и напоминание о полном пайплайне."""
 
 from __future__ import annotations
 
@@ -8,7 +7,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from sber_guard.paths import repo_root
+from guardian_of_truth.paths import repo_root
 
 
 def main(argv: list[str] | None = None) -> int:

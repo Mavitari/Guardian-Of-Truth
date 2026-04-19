@@ -1,6 +1,6 @@
-# sber-guard
+# Guardian Of Truth
 
-Детектор **фактологических галлюцинаций** в ответах LLM: внутренние сигналы и неопределённость на базе **GigaChat3** + линейный блок из **PCA / StandardScaler** и **MLP-классификатор**. 
+Детектор **фактологических галлюцинаций** в ответах LLM: внутренние сигналы и неопределённость на базе **GigaChat3** + линейный блок из **PCA / StandardScaler** и **MLP-классификатор**.
 
 ---
 
@@ -13,7 +13,9 @@
 | **Классификатор** | `StandardScaler` + **двухклассовый MLP** (логиты → sigmoid → вероятность «галлюцинация»), порог по умолчанию `0.5` |
 | **Подбор гиперпараметров** | **Optuna**: PR-AUC на hold-out части train (в т.ч. размерность PCA проб и гиперпараметры MLP) |
 
-Реализация: **`notebooks/pipeline_final.ipynb`** (основной пайплайн). **`notebooks/baseline.ipynb`** — дополнительный референс по работе с GigaChat3 и фичами. **`notebooks/generate_dataset.ipynb`** — сбор синтетических/вики-датасетов под обучение.
+Реализация обучения и экспериментов: **`notebooks/pipeline_final.ipynb`**. **`notebooks/generate_dataset.ipynb`** — сбор синтетических/вики-датасетов под обучение.
+
+Инференс в коде (вне ноутбука): **`src/guardian_of_truth/guard_core.py`** — `LoadedClassifier` (загрузка `model/`), `GuardianEngine` (генерация + скоринг), флаги блоков фич читаются из **`meta.json`**, как в сохранённом классификаторе.
 
 ---
 
@@ -48,7 +50,7 @@
 
 Для каждого примера выполняется **один** `forward` GigaChat3 с **forward hooks** на слоях **`PROBE_LAYERS = [11, 15, 19]`**. Вектор для «проб» строится по **`PROBE_VEC_LAYERS = [11]`**: конкатенация агрегатов hidden states в зоне ответа и токена перед ответом.
 
-Дальше в **`FeatureAccumulator.compute_features`** формируется словарь признаков, из которого собирается матрица обучения:
+Дальше в **`FeatureAccumulator.compute_features`** (ноутбук и **`src/guardian_of_truth/guard_core.py`**) формируется словарь признаков, из которого собирается матрица обучения:
 
 1. **Uncertainty (на логитах ответа)**  
    Log-probability выбранных токенов, энтропии, top-k, окна по энтропии, градиент энтропии по позициям, косинусная согласованность соседних hidden states в ответе и др. (фиксированный вектор скаляров).
@@ -56,21 +58,21 @@
 2. **Internal scalars (по слоям 11, 15, 19)**  
    Нормы hidden state на границе prompt/answer и статистики норм по токенам ответа; **logit lens**: LM head на нормализованных скрытых состояниях в зоне ответа → средняя/макс энтропия по позициям.
 
-3. **Cross-layer** (опционально, `USE_CROSS_LAYER`)  
+3. **Cross-layer** (опционально, `use_cross_layer` в `meta.json`)  
    Косинус между hidden states **последнего токена** на соседних измеряемых слоях (11↔15, 15↔19).
 
-4. **Residual stream dynamics** (`USE_RESIDUAL_DYNAMICS`)  
+4. **Residual stream dynamics** (`use_res_dyn`)  
    Дополнительный вектор из динамики представлений между слоями (в духе анализа остаточного потока).
 
-5. **Logit lens KL** (`USE_LOGIT_LENS_KL`)  
+5. **Logit lens KL** (`use_llkl`)  
    Признаки на основе расхождения распределений между ранними и поздними слоями (KL).
 
-6. **Probe delta** (`USE_PROBE_DELTA`)  
+6. **Probe delta** (`use_probe_delta`)  
    Разность hidden states (например, между дальними слоями), затем отдельная **PCA** на этом блоке (размерность согласуется с размером train).
 
-**На уровне классификатора `HallucinationClassifier`:**
+**На уровне классификатора `HallucinationClassifier` (ноутбук) / `LoadedClassifier` (код):**
 
-- Блок проб после конкатенации проходит **PCA** (`USE_PCA`, число компонент подбирается Optuna как `n_pca`).
+- Блок проб после конкатенации проходит **PCA** (`use_pca`, число компонент подбирается Optuna как `n_pca`).
 - Все блоки склеиваются в одну матрицу → **`StandardScaler.fit_transform`** на train.
 - Обучается **MLP** с `BCEWithLogitsLoss` и **весом положительного класса** по балансу меток в батче train.
 
@@ -100,9 +102,37 @@
 
 ---
 
-## Инференс в ноутбуке
+## Инференс
 
-Класс **`GuardianOfTruth`**: батчевый forward GigaChat3 → для каждого примера **`compute_features`** → **`HallucinationClassifier.predict`** → вероятность и бинарная метка. Отдельно замеряется время forward и накладных расчётов (в духе требований по latency).
+**В ноутбуке:** класс **`GuardianOfTruth`** — батчевый forward GigaChat3 → для каждого примера **`compute_features`** → **`HallucinationClassifier.predict`** → вероятность и бинарная метка. Отдельно замеряется время forward и накладных расчётов.
+
+**В Python:** **`src/guardian_of_truth/guard_core.py`** — `LoadedClassifier.load(model_dir)`, `GuardianEngine` (`generate_answer`, `score_batch`, `reply`).
+
+---
+
+## Chainlit (чат: генерация + детектор)
+
+Ответ на сообщение пользователя генерирует **GigaChat3** (`model.generate` + chat template), затем тот же пайплайн фич и MLP оценивают **`prompt + ответ`**. Если вероятность галлюцинации **≥ порога** из `meta.json`, в чат выводится предупреждение и текст ответа.
+
+```bash
+uv sync   # или ./scripts/install.sh
+uv run chainlit run chainlit_app.py
+```
+
+Команда `chainlit` ставится в **`.venv`**; без активации окружения используйте **`uv run`**, либо `source .venv/bin/activate` и затем `chainlit run …`.
+
+Переменные окружения (опционально): **`GUARDIAN_OF_TRUTH_MODEL_ID`**, **`GUARDIAN_OF_TRUTH_LOCAL_LLM`** (локальный каталог весов LLM), **`GUARDIAN_OF_TRUTH_CLASSIFIER_DIR`** (по умолчанию **`./model`** — только артефакты MLP/PCA, не веса GigaChat), **`GUARDIAN_OF_TRUTH_MAX_NEW_TOKENS`**, **`GUARDIAN_OF_TRUTH_TEMPERATURE`**, **`GUARDIAN_OF_TRUTH_GREEDY=1`** для greedy-декода. Для Hugging Face при необходимости задайте **`HF_TOKEN`**.
+
+Интерфейс Chainlit может быть на **en-US**, если для локали системы нет файла перевода (предупреждение в логе можно игнорировать).
+
+---
+
+## Веса GigaChat и кэш Hugging Face
+
+- **Классификатор** (несколько мегабайт) лежит в репозитории в **`model/`** — это `sklearn.pkl`, `mlp_state.pt`, `meta.json`.
+- **Веса GigaChat3** при первом запуске ноутбука или Chainlit подтягиваются с Hugging Face в кэш (часто **`~/.cache/huggingface/hub/`**, см. также **`HF_HOME`** / **`TRANSFORMERS_CACHE`**). Объём порядка **десятков гигабайт**; при удалении каталога модели в кэше они скачаются снова.
+
+Справочно **`configs/default.yaml`**: поле **`hf.model_id`** и опционально **`hf.local_model_dir`** для офлайн-пути к снапшоту модели.
 
 ---
 
@@ -111,13 +141,18 @@
 ```
 ├── README.md
 ├── pyproject.toml
+├── chainlit_app.py               # UI: GigaChat + детектор
 ├── uv.lock / requirements.txt
-├── configs/default.yaml          # пути и HF model_id (справочно)
+├── configs/default.yaml          # hf.model_id, пути к данным и бенчмаркам
 ├── data/
 │   ├── bench/                    # публичный / приватный бенчмарк
 │   └── datasets/                 # train CSV для детектора
 ├── model/                        # артефакты классификатора + versions/
-├── src/sber_guard/               # CLI проверки путей (score_private)
+├── src/guardian_of_truth/
+│   ├── guard_core.py             # инференс: фичи, LoadedClassifier, GuardianEngine
+│   ├── paths.py
+│   ├── score_private.py          # проверка путей приватного CSV
+│   └── cli.py
 ├── scripts/                      # install.sh, train.sh, score_private.sh
 ├── notebooks/
 │   ├── pipeline_final.ipynb      # основной пайплайн
@@ -134,6 +169,7 @@
 ```
 
 - **Обучение и скоринг:** открыть **`notebooks/pipeline_final.ipynb`**, по порядку: конфиг → данные → загрузка GigaChat3 → кэш/фичи → Optuna → `fit` → **сохранение в `model/`** → инференс на public/private.
+- **Чат с детектором:** см. раздел **Chainlit** выше (`uv run chainlit run chainlit_app.py`).
 - **Проверка путей приватного CSV:**
 
 ```bash
@@ -142,8 +178,8 @@
 
 (полный скоринг с LLM выполняется в ноутбуке, см. `PRIVATE_IN` / `PRIVATE_OUT`.)
 
-**Зависимости:** Python ≥ 3.12, `torch`, `transformers`, `pandas`, `scikit-learn`, `optuna`, `tqdm`, и др. — см. `pyproject.toml`.
+**Зависимости:** Python ≥ 3.12 — см. **`pyproject.toml`** (`torch`, `transformers` 4.x, `chainlit`, `scikit-learn`, `optuna`, …).
 
-**Окружение:** GPU рекомендуется для GigaChat3 и MLP; для загрузки весов с Hugging Face может понадобиться `huggingface-cli login` и доступ к gated-модели.
+**Окружение:** GPU рекомендуется для GigaChat3 и MLP; для загрузки весов с Hugging Face может понадобиться `huggingface-cli login` и доступ к модели.
 
-
+**Если ломается `.venv`** (странные ошибки Pyright/импортов, дубликаты файлов в `site-packages`): удалите каталог **`.venv`** и снова выполните **`uv sync`**. Не синхронизируйте **`.venv`** через iCloud/Dropbox вместе с проектом на Desktop — это может повредить `site-packages`.

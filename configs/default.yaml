@@ -1,8 +1,6 @@
-# Пути относительно корня репозитория (см. sber_guard.paths.repo_root).
 
 hf:
   model_id: ai-sage/GigaChat3-10B-A1.8B-bf16
-  # Локальный кэш / зеркало весов (если пусто — используется .cache/huggingface в корне)
   local_model_dir: null
 
 data:
@@ -13,5 +11,4 @@ data:
   datasets_dir: data/datasets
 
 training:
-  # Полный пайплайн обучения и извлечения фич — notebooks/baseline.ipynb и notebooks/pipeline_final.ipynb
   cache_features_npz: null

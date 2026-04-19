@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sber-guard"
+name = "guardian-of-truth"
 version = "0.1.0"
-description = "Add your description here"
+description = "Guardian Of Truth — детекция галлюцинаций в ответах LLM"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -25,11 +25,13 @@ dependencies = [
     "pydantic",
     "openai",
     "wikipedia-api",
-    "seaborn"
+    "seaborn",
+    "chainlit>=1.0.0",
+    "bcrypt"
 ]
 
 [project.scripts]
-sber-guard = "sber_guard.cli:main"
+guardian-of-truth = "guardian_of_truth.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
